@@ -107,6 +107,24 @@ try {
     fs.rmSync(repo2, { recursive: true, force: true });
 }
 
+// A deliberate -filter opt-out (UA keeps player clones binary) is not overwritten
+const repo3 = fs.mkdtempSync(path.join(os.tmpdir(), 'rgd-git-optout-'));
+const git3 = (...a) => execFileSync('git', ['-C', repo3, ...a], { stdio: 'pipe' }).toString();
+try {
+    git3('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo3, '.gitattributes'), '*.rgd -text -filter diff=rgd\n');
+    fs.writeFileSync(path.join(repo3, 'unit.rgd'), bin);
+    fs.writeFileSync(path.join(repo3, 'textual.rgd'), text);
+    git3('add', '.');
+    const setupOut = run(['setup'], undefined, repo3).toString();
+    assert.strictEqual(fs.readFileSync(path.join(repo3, '.gitattributes'), 'utf8'), '*.rgd -text -filter diff=rgd\n', 'setup leaves a -filter opt-out unchanged');
+    assert.ok(fs.readFileSync(path.join(repo3, 'textual.rgd')).equals(text), 'setup does not rewrite files in a -filter opt-out repo');
+    assert.match(setupOut, /binary blobs are intentional; skipped verification/, 'setup verify respects the -filter opt-out');
+    assert.match(run(['doctor'], undefined, repo3).toString(), /binary blobs are intentional/, 'doctor accepts the diff-only binary mode');
+} finally {
+    fs.rmSync(repo3, { recursive: true, force: true });
+}
+
 // Long-running filter process: one process serves every file over pkt-line v2
 const { spawn } = require('child_process');
 async function filterProcessTest() {

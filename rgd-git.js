@@ -46,6 +46,22 @@ function gitRoot() {
     catch { return null; }
 }
 
+// Effective value of one attribute on the *.rgd rule, following .gitattributes
+// order: undefined when never set, null when explicitly false (-attr).
+function rgdAttrChoice(attrsText, attr) {
+    let choice;
+    for (const line of attrsText.split(/\r?\n/).map(line => line.trim())) {
+        if (!/^\*\.rgd(?:\s|$)/.test(line)) continue;
+        for (const token of line.split(/\s+/).slice(1)) {
+            if (token === `-${attr}`) choice = null;
+            else if (token === `!${attr}`) choice = undefined;
+            else if (token === attr) choice = true;
+            else if (token.startsWith(attr + '=')) choice = token.slice(attr.length + 1);
+        }
+    }
+    return choice;
+}
+
 // ── Key-level diff ───────────────────────────────────────────────────────
 
 function flatten(table, prefix = '', result = new Map()) {
@@ -252,15 +268,19 @@ const COMMANDS = {
 
         const attrs = path.join(root, '.gitattributes');
         const ATTR_LINE = '*.rgd -text filter=rgd diff=rgd';
-        if (!/^\*\.rgd\b.*filter=rgd/m.test(fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : '')) {
+        const attrsText = fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : '';
+        // A repo can deliberately keep .rgd blobs binary with -filter (UA does);
+        // setup must not turn that opt-out back on.
+        if (rgdAttrChoice(attrsText, 'filter') === undefined) {
             try {
-                fs.appendFileSync(attrs, (fs.existsSync(attrs) && fs.readFileSync(attrs, 'utf8').trim() ? '\n' : '') + ATTR_LINE + '\n');
+                fs.appendFileSync(attrs, (attrsText.trim() ? '\n' : '') + ATTR_LINE + '\n');
             } catch (e) {
                 throw new Error(`could not write .gitattributes — check permissions on ${root}\n  fix: add '${ATTR_LINE}' to it yourself\n  ${e.message}`);
             }
             console.log(`wrote '${ATTR_LINE}' to .gitattributes`);
         }
         this.verify(root);
+        if (rgdAttrChoice(attrsText, 'filter') === null) return;
 
         // Clean stale checkouts go back through git; files with local edits convert in
         // place so the edit survives (and keeps showing as modified until committed).
@@ -330,6 +350,12 @@ const COMMANDS = {
     verify(root) {
         const git = (a, input) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', input, maxBuffer: Infinity }).trim();
         const head32 = abs => { const b = Buffer.alloc(32); try { const fd = fs.openSync(abs, 'r'); fs.readSync(fd, b, 0, 32, 0); fs.closeSync(fd); } catch { return Buffer.alloc(0); } return b; };
+        const attrs = path.join(root, '.gitattributes');
+        const attrsText = fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : '';
+        if (rgdAttrChoice(attrsText, 'filter') === null) {
+            console.log('.rgd filter disabled in .gitattributes — binary blobs are intentional; skipped verification');
+            return true;
+        }
         const f = git(['ls-files', '--', '*.rgd']).split('\n').filter(Boolean)
             .find(f => isRgdBinary(head32(path.join(root, f))));
         if (!f) { console.log('no binary .rgd on disk to verify against — skipped'); return true; }
@@ -358,11 +384,19 @@ const COMMANDS = {
             if (!f) console.log('info   no tracked .rgd files in this repo — filter inactive by definition');
             else {
                 const attrs = path.join(root, '.gitattributes');
-                check(/^\*\.rgd\b.*filter=rgd/m.test(fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : ''),
-                    '.gitattributes: *.rgd filter=rgd', `echo '*.rgd -text filter=rgd diff=rgd' >> .gitattributes`);
-                const filtered = git(['hash-object', '--path=' + f, f]);
-                const raw = git(['hash-object', '--stdin'], fs.readFileSync(path.join(root, f)));
-                check(filtered !== raw, `clean filter active (git hash-object --path ${f})`, 'run: rgd-git setup');
+                const attrsText = fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : '';
+                const filterChoice = rgdAttrChoice(attrsText, 'filter');
+                if (filterChoice === null) {
+                    check(rgdAttrChoice(attrsText, 'diff') === 'rgd',
+                        '.gitattributes: *.rgd diff=rgd (filter disabled)', `echo '*.rgd -text -filter diff=rgd' >> .gitattributes`);
+                    console.log('info   .rgd clean filter disabled — binary blobs are intentional');
+                } else {
+                    check(filterChoice === 'rgd',
+                        '.gitattributes: *.rgd filter=rgd', `echo '*.rgd -text filter=rgd diff=rgd' >> .gitattributes`);
+                    const filtered = git(['hash-object', '--path=' + f, f]);
+                    const raw = git(['hash-object', '--stdin'], fs.readFileSync(path.join(root, f)));
+                    check(filtered !== raw, `clean filter active (git hash-object --path ${f})`, 'run: rgd-git setup');
+                }
             }
             if (cfg('core.untrackedcache') === null) console.log('info   core.untrackedCache off — speeds up status on huge trees');
             if (cfg('core.fsmonitor') === null) console.log('info   core.fsmonitor off — speeds up status on huge trees');

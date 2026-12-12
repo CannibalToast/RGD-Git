@@ -46,6 +46,19 @@ If Node.js is installed, the script fetches the small JavaScript version
 (about 100 MB, bundles its own Node.js). Both register the filter for every
 repo on the machine. Re-run the script to update.
 
+On Windows the installer also puts an `rgd-git` command shim on the user PATH,
+so `rgd-git doctor` and `rgd-git update` work from any folder after opening a
+new terminal. It looks for Dawn of War through its Steam/GOG registry entries
+and Steam library folders; when it finds `<game>\UltimateApocalypse_THB_test`,
+it writes UA's binary-compatible rule to that clone's `.gitattributes`:
+
+```gitattributes
+*.rgd -text -filter diff=rgd
+```
+
+That keeps `.rgd` blobs binary for player clones that do not have rgd-git,
+while `diff=rgd` still renders readable diffs on machines that do.
+
 ## Updating (0.1.3 & Above)
 
 ```sh
