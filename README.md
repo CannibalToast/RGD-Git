@@ -177,11 +177,19 @@ Close every terminal and your editor too (editor terminals inherit the
 editor's own environment), open a new one, and retry.
 
 If it still fails, run the standalone diagnostic — it checks every link in
-the chain (install payload, shim, registry PATH entry, session PATH, Node,
-execution, git filter config) and prints the fix for whatever is broken:
+the chain (install payload, PATH, Node, execution, git filter config) and
+prints the fix for whatever is broken.
+
+Windows (PowerShell):
 
 ```powershell
 irm https://raw.githubusercontent.com/CannibalToast/RGD-Git/main/doctor.ps1 | iex
+```
+
+Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/CannibalToast/RGD-Git/main/doctor.sh | sh
 ```
 
 It is safe even when rgd-git is missing from PATH entirely — that is the
