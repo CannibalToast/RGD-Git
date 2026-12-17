@@ -8,7 +8,7 @@ $repo = 'https://github.com/CannibalToast/RGD-Git'
 $dir = Join-Path $env:LOCALAPPDATA 'rgd-git'
 $shimDir = Join-Path $env:LOCALAPPDATA 'rgd-git-bin'
 $uaRepoName = 'UltimateApocalypse_THB_test'
-$uaAttrLine = '*.rgd -text -filter diff=rgd'
+$uaAttrLine = '*.rgd -text filter=rgd diff=rgd'
 
 function Stop-Install($why, $fix) { Write-Host "rgd-git install failed: $why`n  -> $fix" -ForegroundColor Red; exit 1 }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Stop-Install 'git is not installed or not on PATH' 'install Git from https://git-scm.com then re-run' }
@@ -209,8 +209,8 @@ try {
     Stop-Install "$($_.Exception.Message)" 're-run this script; if it persists, open an issue at https://github.com/CannibalToast/RGD-Git/issues'
 }
 
-# UA is distributed as binary .rgd files because player clones are not guaranteed
-# to have this filter. Keep that rule, but let rgd-git's diff driver render them.
+# UA uses the normal text-blob mode so GitHub history stays readable; rgd-git
+# converts clones and checkouts back to byte-identical binaries on this machine.
 $gameDir = Find-DawnOfWarDir
 if ($gameDir) {
     $uaRepo = Join-Path $gameDir $uaRepoName
@@ -218,6 +218,8 @@ if ($gameDir) {
         try {
             Set-UaGitAttributes $uaRepo
             Write-Host "UA .gitattributes updated in $uaRepo"
+            Write-Host "If binary .rgd blobs already exist, convert only the affected paths once: git add --renormalize <file.rgd> ; git commit -m 'Store .rgd files as text via rgd-git'"
+            Write-Host "Use 'git add --renormalize .' only as the catch-all; it does not rewrite history or files on disk."
         } catch {
             Stop-Install "could not update UA .gitattributes ($($_.Exception.Message))" "close anything using $uaRepo, check its permissions, then re-run"
         }

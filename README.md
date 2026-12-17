@@ -50,14 +50,17 @@ On Windows the installer also puts an `rgd-git` command shim on the user PATH,
 so `rgd-git doctor` and `rgd-git update` work from any folder after opening a
 new terminal. It looks for Dawn of War through its Steam/GOG registry entries
 and Steam library folders; when it finds `<game>\UltimateApocalypse_THB_test`,
-it writes UA's binary-compatible rule to that clone's `.gitattributes`:
+it writes UA's normal rule to that clone's `.gitattributes`:
 
 ```gitattributes
-*.rgd -text -filter diff=rgd
+*.rgd -text filter=rgd diff=rgd
 ```
 
-That keeps `.rgd` blobs binary for player clones that do not have rgd-git,
-while `diff=rgd` still renders readable diffs on machines that do.
+That keeps GitHub history readable while rgd-git converts clones and
+checkouts back to byte-identical binaries on machines where it is installed.
+A deliberate binary opt-out, `*.rgd -text -filter diff=rgd`, is still
+supported for player clones without rgd-git, but GitHub then shows binary
+diffs: textconv is local-only and GitHub never runs it.
 
 ## Updating (0.1.3 & Above)
 
@@ -90,17 +93,22 @@ as text before rgd-git was installed.
 
 `rgd-git setup` writes the needed `*.rgd` line to `.gitattributes` itself and
 ends by verifying the filter actually works. To convert files already tracked,
-commit one renormalize:
+commit one renormalize. This is forward-only: working-tree binaries are not
+rewritten, old commits are untouched, and files already stored as text produce
+no diff. Scope it to affected files when only a few binary blobs slipped in,
+or use `.` as a catch-all:
 
 ```sh
-git add --renormalize .
+git add --renormalize path/to/file.rgd  # or: git add --renormalize .
 git commit -m "Store .rgd files as text via rgd-git"
 ```
 
 `rgd-git doctor` audits the whole chain later if anything seems off.
 
-Commits from before this one stay binary in history. `git log -p` still shows
-them as text through the textconv driver that setup installs.
+Commits from before this one stay binary in history. Locally, `git log -p`
+still shows them as text through the textconv driver that setup installs.
+GitHub never runs textconv, so only commits made after the renormalize are
+readable in GitHub's web history.
 
 ## What you'll see
 
@@ -109,6 +117,10 @@ them as text through the textconv driver that setup installs.
 | GitHub web, pull requests | Text diff | n/a |
 | GitHub Desktop, editor commit views | Text diff | Binary |
 | `git diff`, `git log -p` | Text diff | Text diff |
+
+The table assumes the normal `filter=rgd` mode. In the deliberate `-filter`
+binary mode, only local git commands can use textconv; GitHub and other
+server-side commit views still show binary files.
 
 Uncommitted changes show as binary in GUI panels because they compare git's
 text against the binary on disk without running the filter.

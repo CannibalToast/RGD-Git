@@ -32,6 +32,12 @@ function makeRgd(health, speed) {
 const bin = makeRgd(1000, 5);
 const text = clean(bin);
 
+assert.match(
+    fs.readFileSync(path.join(__dirname, '..', 'install.ps1'), 'utf8'),
+    /\$uaAttrLine = '\*\.rgd -text filter=rgd diff=rgd'/,
+    'UA installer keeps text blobs so GitHub renders readable diffs'
+);
+
 // Filter round trip
 assert.ok(text.toString().startsWith('# RGD Text Format'), 'clean stores text');
 assert.ok(smudge(text).equals(bin), 'smudge restores byte-identical binary');

@@ -353,7 +353,7 @@ const COMMANDS = {
         const attrs = path.join(root, '.gitattributes');
         const attrsText = fs.existsSync(attrs) ? fs.readFileSync(attrs, 'utf8') : '';
         if (rgdAttrChoice(attrsText, 'filter') === null) {
-            console.log('.rgd filter disabled in .gitattributes — binary blobs are intentional; skipped verification');
+            console.log('.rgd filter disabled in .gitattributes — binary blobs are intentional; skipped verification (GitHub diffs stay binary: textconv is local-only)');
             return true;
         }
         const f = git(['ls-files', '--', '*.rgd']).split('\n').filter(Boolean)
@@ -389,7 +389,7 @@ const COMMANDS = {
                 if (filterChoice === null) {
                     check(rgdAttrChoice(attrsText, 'diff') === 'rgd',
                         '.gitattributes: *.rgd diff=rgd (filter disabled)', `echo '*.rgd -text -filter diff=rgd' >> .gitattributes`);
-                    console.log('info   .rgd clean filter disabled — binary blobs are intentional');
+                    console.log('info   .rgd clean filter disabled — binary blobs are intentional; GitHub diffs stay binary (textconv is local-only)');
                 } else {
                     check(filterChoice === 'rgd',
                         '.gitattributes: *.rgd filter=rgd', `echo '*.rgd -text filter=rgd diff=rgd' >> .gitattributes`);
