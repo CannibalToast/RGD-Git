@@ -2,7 +2,7 @@
 # Copy to .github/workflows/rgd-text-mirror.yml in the UA repo, create the
 # mirror repo (e.g. UA-Balance-Team/UA-RGD-Text-Mirror) with a default branch,
 # and add a secret RGD_MIRROR_TOKEN with contents:write on that mirror repo.
-# Replace RGD_GIT_REF with a pinned RGD-Git commit SHA.
+# Pinned to the RGD-Git commit containing these actions.
 name: RGD text mirror
 
 on:
@@ -16,7 +16,7 @@ permissions:
   pull-requests: write
 
 env:
-  RGD_GIT_REF: <PINNED_RGD_GIT_COMMIT>
+  RGD_GIT_REF: 4cbd6228d6b26432f82f8cd6e1566cf8366dd62b
   MIRROR_REPO: UA-Balance-Team/UA-RGD-Text-Mirror
 
 jobs:

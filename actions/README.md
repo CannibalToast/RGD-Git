@@ -20,6 +20,9 @@ UA branches and do not replace rgd-git's filters on developer machines.
   posts/updates a PR comment linking to the mirror's compare page.
 - `../test/actions.test.js` — self-check for both scripts.
 
+Both workflow templates pin RGD-Git at `4cbd6228d6b26432f82f8cd6e1566cf8366dd62b`
+(the commit that added these actions); bump that ref if the scripts change.
+
 ## Try it locally
 
 ```sh
