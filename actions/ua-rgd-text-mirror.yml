@@ -1,0 +1,85 @@
+# Mirror changed .rgd files as readable text in a separate repo.
+# Copy to .github/workflows/rgd-text-mirror.yml in the UA repo, create the
+# mirror repo (e.g. UA-Balance-Team/UA-RGD-Text-Mirror) with a default branch,
+# and add a secret RGD_MIRROR_TOKEN with contents:write on that mirror repo.
+# Replace RGD_GIT_REF with a pinned RGD-Git commit SHA.
+name: RGD text mirror
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  RGD_GIT_REF: <PINNED_RGD_GIT_COMMIT>
+  MIRROR_REPO: UA-Balance-Team/UA-RGD-Text-Mirror
+
+jobs:
+  mirror:
+    name: Update text mirror
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Fetch pushed-from commit
+        if: github.event.before != '0000000000000000000000000000000000000000'
+        run: git fetch --depth=1 origin "${{ github.event.before }}" || true
+      - uses: actions/checkout@v4
+        with:
+          repository: CannibalToast/RGD-Git
+          ref: ${{ env.RGD_GIT_REF }}
+          path: .rgd-git
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MIRROR_REPO }}
+          token: ${{ secrets.RGD_MIRROR_TOKEN }}
+          path: mirror
+          fetch-depth: 0
+      - name: Fetch all mirror branches
+        run: git -C mirror fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+      - name: Convert changed .rgd files to text mirror commit
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git -C mirror config user.name "github-actions[bot]"
+          git -C mirror config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node .rgd-git/actions/mirror-rgd.js \
+            --source "$GITHUB_WORKSPACE" \
+            --mirror "$GITHUB_WORKSPACE/mirror" \
+            --branch "$GITHUB_REF_NAME" \
+            --commit "$GITHUB_SHA" \
+            --before "$BEFORE"
+          git -C mirror push origin "refs/heads/$GITHUB_REF_NAME:refs/heads/$GITHUB_REF_NAME"
+
+  comment:
+    name: Link readable RGD diff on PR
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or update mirror compare comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          ENC=$(node -e 'console.log(process.argv.slice(1).map(encodeURIComponent).join("..."))' "$BASE" "$HEAD")
+          URL="https://github.com/${MIRROR_REPO}/compare/${ENC}"
+          BODY="<!-- rgd-text-mirror -->Readable \`.rgd\` diff for this PR (text mirror): ${URL}"
+          ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- rgd-text-mirror -->")) | .id' | head -n1)
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -f body="$BODY" >/dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -f body="$BODY" >/dev/null
+          fi

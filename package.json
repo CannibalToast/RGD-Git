@@ -13,7 +13,7 @@
     "lib/"
   ],
   "scripts": {
-    "test": "node test/rgd-git.test.js",
+    "test": "node test/rgd-git.test.js && node test/actions.test.js",
     "build": "node build.js"
   },
   "engines": {

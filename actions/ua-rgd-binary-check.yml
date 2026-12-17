@@ -1,0 +1,31 @@
+# Required check for binary .rgd branches.
+# Copy to .github/workflows/rgd-binary-check.yml in the UA repo and mark the
+# job as required in branch protection for Landshark12PlayerCast (and any
+# other binary branch). Replace RGD_GIT_REF with a pinned RGD-Git commit SHA.
+name: RGD binary check
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  binary-rgd:
+    name: Require binary .rgd
+    runs-on: ubuntu-latest
+    env:
+      RGD_GIT_REF: <PINNED_RGD_GIT_COMMIT>
+    steps:
+      # Default pull_request checkout is the merge commit: the check sees the
+      # exact tree that would land on the binary branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Check .rgd storage and attributes
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/CannibalToast/RGD-Git/${RGD_GIT_REF}/actions/binary-rgd-check.js" \
+            -o "$RUNNER_TEMP/binary-rgd-check.js"
+          node "$RUNNER_TEMP/binary-rgd-check.js" HEAD
