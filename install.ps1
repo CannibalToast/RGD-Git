@@ -10,8 +10,28 @@ $shimDir = Join-Path $env:LOCALAPPDATA 'rgd-git-bin'
 $uaRepoName = 'UltimateApocalypse_THB_test'
 $uaAttrLine = '*.rgd -text filter=rgd diff=rgd'
 
-function Stop-Install($why, $fix) { Write-Host "rgd-git install failed: $why`n  -> $fix" -ForegroundColor Red; exit 1 }
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Stop-Install 'git is not installed or not on PATH' 'install Git from https://git-scm.com then re-run' }
+# Never `exit`: this script runs via irm|iex, where exit closes the user's
+# terminal and the error text vanishes with it. Throw keeps the shell open.
+function Stop-Install($why, $fix) { Write-Host "rgd-git install failed: $why`n  -> $fix" -ForegroundColor Red; throw 'rgd-git install failed (reason above)' }
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Write-Host 'git is not installed or not on PATH.' -ForegroundColor Yellow
+    Write-Host '(GitHub Desktop users: its bundled git is invisible here — you need the standalone one.)'
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        $answer = Read-Host 'Install Git now via winget? [Y/n]'
+        if (-not $answer -or $answer -match '^y') {
+            Write-Host 'installing Git — Windows may ask for admin approval...'
+            & winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements --silent
+            if ($LASTEXITCODE -ne 0) { Stop-Install "winget could not install Git (exit $LASTEXITCODE)" 'install Git manually from https://git-scm.com then re-run' }
+            # The Git installer's PATH write only reaches NEW processes; rebuild this
+            # session's PATH from the registry so setup can use git right away.
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+        }
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Stop-Install 'git is required but was not installed' 'install Git from https://git-scm.com then re-run this script'
+    }
+    Write-Host 'git installed and on PATH — continuing' -ForegroundColor Green
+}
 
 # Get-Download <url> <dest> <label>: heartbeat while the file lands so a quiet
 # 100 MB fetch never looks stalled. Throws if the file never landed or is
@@ -35,7 +55,13 @@ function Get-Download($url, $dest, $label) {
 # game was installed instead of requiring this script to run from that folder.
 function Get-RegValue($key, $name) {
     if (-not (Test-Path $key)) { return $null }
-    $value = Get-ItemPropertyValue -Path $key -Name $name -ErrorAction SilentlyContinue
+    # Get-ItemPropertyValue throws a *terminating* PSArgumentException when the
+    # property is absent — broken Steam uninstall entries hit this and the throw
+    # bypasses -ErrorAction entirely. Get-ItemProperty never throws for a missing
+    # property; it simply isn't on the returned object.
+    $props = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    if (-not $props) { return $null }
+    $value = $props.$name
     if ($value) { return $value }
     return $null
 }
@@ -163,6 +189,14 @@ function Add-ToUserPath($pathToAdd) {
         $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
         $key.Close()
         Send-EnvironmentChange
+        # Endpoint protection can virtualize HKCU writes: SetValue succeeds yet the
+        # real hive never changes, leaving users with no PATH entry and no error.
+        $check = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+        $written = $check.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $check.Close()
+        if (($written -split ';') -notcontains $pathToAdd) {
+            Stop-Install 'the PATH write did not persist (read-back verification failed)' 'check antivirus/endpoint policy for registry interception, then re-run'
+        }
     } else {
         $key.Close()
     }
@@ -211,17 +245,23 @@ try {
 
 # UA uses the normal text-blob mode so GitHub history stays readable; rgd-git
 # converts clones and checkouts back to byte-identical binaries on this machine.
-$gameDir = Find-DawnOfWarDir
+# Detection and .gitattributes are conveniences on top of a finished install —
+# any failure here (weird registry, permissions, non-Steam copies) must warn and
+# continue, never eat the success message; the repo carries its own attributes.
+try {
+    $gameDir = Find-DawnOfWarDir
+} catch {
+    $gameDir = $null
+    Write-Host "game detection failed ($($_.Exception.Message)) — skipping UA .gitattributes; the install itself is fine" -ForegroundColor Yellow
+}
 if ($gameDir) {
     $uaRepo = Join-Path $gameDir $uaRepoName
     if (Test-Path (Join-Path $uaRepo '.git')) {
         try {
             Set-UaGitAttributes $uaRepo
             Write-Host "UA .gitattributes updated in $uaRepo"
-            Write-Host "If binary .rgd blobs already exist, convert only the affected paths once: git add --renormalize <file.rgd> ; git commit -m 'Store .rgd files as text via rgd-git'"
-            Write-Host "Use 'git add --renormalize .' only as the catch-all; it does not rewrite history or files on disk."
         } catch {
-            Stop-Install "could not update UA .gitattributes ($($_.Exception.Message))" "close anything using $uaRepo, check its permissions, then re-run"
+            Write-Host "could not update UA .gitattributes ($($_.Exception.Message)) — the repo's own copy governs, so this is harmless unless yours is modified" -ForegroundColor Yellow
         }
     } else {
         Write-Host "Dawn of War found at $gameDir, but no UA clone at $uaRepo — skipping .gitattributes"
@@ -230,4 +270,18 @@ if ($gameDir) {
     Write-Host 'Dawn of War install not found in the registry or Steam libraries — skipping UA .gitattributes'
 }
 
-Write-Host "rgd-git installed — every repo on this machine is set up. Open a new terminal, then update later: $upd"
+# Proof while the user is still watching: the shim must execute and print a
+# version. In-session PATH was patched above, so this exercises the real chain.
+$shimExe = Join-Path $shimDir 'rgd-git.cmd'
+$ver = $null
+try { $ver = (& $shimExe version 2>&1 | Out-String).Trim() } catch { $ver = $_.Exception.Message }
+if ($ver -match '^\d+\.\d+\.\d+$') {
+    Write-Host "verified working: rgd-git $ver" -ForegroundColor Green
+} else {
+    Write-Host "WARNING: the install finished but the shim did not run correctly ($ver)" -ForegroundColor Red
+    Write-Host 'diagnose with: irm https://raw.githubusercontent.com/CannibalToast/RGD-Git/main/doctor.ps1 | iex' -ForegroundColor Yellow
+}
+
+Write-Host "rgd-git installed — every repo on this machine is set up."
+Write-Host "Open a NEW terminal before running rgd-git (restart editors too — their terminals inherit the old PATH). Update later: $upd"
+Write-Host "If rgd-git is still not found there, diagnose with: irm https://raw.githubusercontent.com/CannibalToast/RGD-Git/main/doctor.ps1 | iex"

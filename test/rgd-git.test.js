@@ -38,6 +38,21 @@ assert.match(
     'UA installer keeps text blobs so GitHub renders readable diffs'
 );
 
+// The remote doctor is the support path for PATH/shim failures: it must exist,
+// and both the README and the installer's parting message must point at it.
+const doctor = fs.readFileSync(path.join(__dirname, '..', 'doctor.ps1'), 'utf8');
+assert.ok(doctor.includes('rgd-git-bin'), 'doctor.ps1 checks the shim dir');
+assert.match(
+    fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8'),
+    /doctor\.ps1/,
+    'README troubleshooting points at the remote doctor'
+);
+assert.match(
+    fs.readFileSync(path.join(__dirname, '..', 'install.ps1'), 'utf8'),
+    /doctor\.ps1/,
+    'installer parting message points at the remote doctor'
+);
+
 // Filter round trip
 assert.ok(text.toString().startsWith('# RGD Text Format'), 'clean stores text');
 assert.ok(smudge(text).equals(bin), 'smudge restores byte-identical binary');

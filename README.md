@@ -165,9 +165,28 @@ conflict markers:
   files. Running setup afterwards repairs them.
 - **Archives contain text.** GitHub's "Download ZIP" and release archives
   skip filters, so build releases from a checkout.
-- **Speed.** Each file runs a separate process, about 40 ms per `.rgd`. A
-  first checkout of 10,000 files takes several minutes; day-to-day commits
-  are unaffected.
+- **Speed.** Bulk operations run through one long-lived filter process
+  (`filter.rgd.process`) instead of forking per file; a first checkout of
+  10,000 files still takes minutes, day-to-day commits are unaffected.
+
+## Troubleshooting
+
+**`rgd-git` is not recognized after installing.** Almost always a stale
+terminal: PATH broadcasts only reach processes started *after* the install.
+Close every terminal and your editor too (editor terminals inherit the
+editor's own environment), open a new one, and retry.
+
+If it still fails, run the standalone diagnostic — it checks every link in
+the chain (install payload, shim, registry PATH entry, session PATH, Node,
+execution, git filter config) and prints the fix for whatever is broken:
+
+```powershell
+irm https://raw.githubusercontent.com/CannibalToast/RGD-Git/main/doctor.ps1 | iex
+```
+
+It is safe even when rgd-git is missing from PATH entirely — that is the
+case it is built for. On a working install, `rgd-git doctor` audits the
+per-repo filter chain instead.
 
 ## Development
 
